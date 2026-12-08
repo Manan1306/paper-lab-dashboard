@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Paper lab: 5 swing setups, India and US</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
+  --up: #006c10; --down: #c62828;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17;
+  --live: #0aac23;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+    --up: #53c556; --down: #ef6b6b;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between; }
+h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
+h2 { font-size: 16px; margin: 0 0 12px; font-weight: 620; }
+.sub { color: var(--ink2); font-size: 13px; }
+.live { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink2); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 0 var(--live); animation: pulse 2s infinite; }
+.dot.stale { background: var(--ink2); animation: none; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(10,172,35,.5);} 70% { box-shadow: 0 0 0 8px rgba(10,172,35,0);} 100% { box-shadow: 0 0 0 0 rgba(10,172,35,0);} }
+.pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--ring); }
+.seg { display: inline-flex; background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: transparent; color: var(--ink2); font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 7px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--page); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--ring); }
+.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 20px 0 12px; }
+.tile .k { font-size: 13px; color: var(--ink2); }
+.tile .v { font-size: 26px; font-weight: 650; margin-top: 2px; }
+.tile .d { font-size: 13px; color: var(--ink2); margin-top: 2px; }
+.up { color: var(--up); } .down { color: var(--down); }
+.grid2 { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 12px; }
+@media (min-width: 1060px) { .grid2 { grid-template-columns: 1fr 1fr; } }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; font-size: 13px; }
+.legend button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--ink); font: inherit; padding: 2px 0; cursor: pointer; }
+.legend button[aria-pressed="false"] { opacity: .35; }
+.sw { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.sw.dash { background: repeating-linear-gradient(90deg, var(--ink2) 0 4px, transparent 4px 7px) !important; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--ink2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--ring); border-radius: 8px;
+  padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); min-width: 190px; display: none; z-index: 2; }
+.tip .row { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.tip .row span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 7px 8px; text-align: left; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { font-size: 12px; color: var(--ink2); font-weight: 600; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.scroll { overflow-x: auto; }
+.tall { max-height: 460px; overflow-y: auto; }
+.tall thead th { position: sticky; top: 0; background: var(--surface); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.chips button { border: 1px solid var(--ring); background: var(--surface); color: var(--ink2); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.chips button[aria-pressed="true"] { color: var(--ink); border-color: var(--ink2); font-weight: 600; }
+.orders { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.orders h3 { font-size: 13px; margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
+.orders ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.muted { color: var(--ink2); font-size: 13px; }
+.rules li { margin-bottom: 6px; font-size: 14px; }
+footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
+.empty { padding: 40px 0; text-align: center; color: var(--ink2); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Paper lab: 5 swing setups</h1>
+      <div class="sub" id="period">Indian and US stocks</div>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
+      <span class="live"><span class="dot" id="dot"></span><span id="updated">Loading…</span></span>
+      <div class="seg" role="group" aria-label="Market">
+        <button id="btn-india" aria-pressed="true">India</button>
+        <button id="btn-us" aria-pressed="false">US</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="body"><div class="empty">Loading data…</div></div>
+
+  <footer>
+    Paper trading only: no broker, no real orders, not investment advice. Each setup is its own paper account
+    (₹5,00,000 in India, $10,000 in the US); returns include trading costs and value open positions at the latest close.
+    Every order is written before the session it applies to, and results are recomputed from the frozen rules each run.
+    Data from Yahoo Finance. Three weeks is far too short to tell a good setup from a lucky one.
+    The page checks for new data every 2 minutes; the numbers change after each Indian close (about 19:30 IST)
+    and each US close (by about 08:00 IST), on weekdays.
+  </footer>
+</div>
+
+<script>
+(() => {
+  const COLORS = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)"];
+  const AGENT_COLOR = "var(--s6)";
+  let DATA = null, market = localStorage.getItem("lab-market") || "india";
+  let hidden = new Set(), posFilter = "all", lastGen = null;
+
+  const $ = (s) => document.querySelector(s);
+  const el = (tag, attrs = {}, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") e.className = v; else if (k === "style") e.style.cssText = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+    }
+    for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : String(k));
+    return e;
+  };
+  const pct = (v, d = 2) => v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d) + "%";
+  const cls = (v) => v > 0.0005 ? "up" : v < -0.0005 ? "down" : "";
+  const money = (v, cur) => {
+    const sign = v > 0 ? "+" : v < 0 ? "−" : "";
+    const a = Math.abs(v);
+    return sign + (cur === "$" ? "$" + a.toLocaleString("en-US", { maximumFractionDigits: 0 })
+                               : "₹" + a.toLocaleString("en-IN", { maximumFractionDigits: 0 }));
+  };
+  const price = (v, cur) => v == null ? "—" : (cur === "$" ? "$" : "₹") + Number(v).toLocaleString(cur === "$" ? "en-US" : "en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fdate = (s) => new Date(s + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const ago = (iso) => {
+    const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    if (m < 1) return "just now"; if (m < 60) return m + " min ago";
+    const h = Math.floor(m / 60); if (h < 48) return h + " h " + (m % 60) + " min ago";
+    return Math.floor(h / 24) + " days ago";
+  };
+  const istTime = (iso) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) + " IST";
+
+  async function load() {
+    try {
+      const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status);
+      const d = await r.json();
+      if (d.generated !== lastGen) { lastGen = d.generated; DATA = d; render(); }
+      stamp();
+    } catch (e) {
+      $("#updated").textContent = "Couldn't reach the data, retrying…";
+      $("#dot").classList.add("stale");
+    }
+  }
+  function stamp() {
+    if (!DATA) return;
+    const stale = Date.now() - new Date(DATA.generated).getTime() > 30 * 3600e3;
+    $("#dot").classList.toggle("stale", stale || DATA.status === "final");
+    $("#updated").textContent = (DATA.status === "final" ? "Final · " : "Live · ") + "updated " + ago(DATA.generated) + " (" + istTime(DATA.generated) + ")";
+  }
+
+  function setMarket(m) {
+    market = m; localStorage.setItem("lab-market", m); hidden = new Set(); posFilter = "all";
+    $("#btn-india").setAttribute("aria-pressed", m === "india"); $("#btn-us").setAttribute("aria-pressed", m === "us");
+    render();
+  }
+  $("#btn-india").onclick = () => setMarket("india");
+  $("#btn-us").onclick = () => setMarket("us");
+
+  function series(M) {
+    const out = M.setups.map((s, i) => ({ id: s.key, label: s.label, color: COLORS[i],
+      vals: s.equity.map(v => (v / M.capital - 1) * 100) }));
+    if (M.index) out.push({ id: "index", label: M.index.name + " (buy and hold)", color: "var(--ink2)", dash: true, vals: M.index.ret });
+    if (M.agent) {
+      const map = Object.fromEntries(M.agent.dates.map((d, i) => [d, (M.agent.equity[i] / M.agent.capital - 1) * 100]));
+      let last = null;
+      out.push({ id: "agent", label: M.agent.label, color: AGENT_COLOR,
+        vals: M.dates.map(d => (d in map ? (last = map[d]) : last)) });
+    }
+    return out;
+  }
+
+  function render() {
+    if (!DATA) return;
+    $("#period").textContent = "Indian and US stocks · " + fdate(DATA.start) + " " + DATA.start.slice(0, 4) + " → 1 Jan " + DATA.end.slice(0, 4) +
+      " · " + (DATA.status === "final" ? "finished" : "running");
+    const M = DATA.markets[market], body = $("#body");
+    body.replaceChildren();
+    if (!M || !M.started) {
+      body.append(el("div", { class: "card empty", style: "margin-top:20px" },
+        (M ? M.name : market) + " hasn't started yet: it starts with the first completed session after " + fdate(DATA.start) + "."));
+      return;
+    }
+    const ranked = [...M.setups].sort((a, b) => b.ret - a.ret);
+    const best = ranked[0], idxRet = M.index ? M.index.ret.filter(v => v != null).slice(-1)[0] : null;
+    const tiles = el("div", { class: "tiles" },
+      tile("Best setup so far", pct(best.ret), cls(best.ret), best.label + " · " + money(best.pnl, M.cur)),
+      tile(M.index_name + ", buy and hold", pct(idxRet), cls(idxRet), "same period, no costs"),
+      M.agent ? tile(M.agent.label, pct((M.agent.equity.slice(-1)[0] / M.agent.capital - 1) * 100),
+        cls(M.agent.equity.slice(-1)[0] - M.agent.capital), "started " + fdate(M.agent.started) + ", one session earlier")
+        : tile("Setups ahead of the index", ranked.filter(s => idxRet != null && s.ret > idxRet).length + " of " + ranked.length, "", "after costs"),
+      tile("Data through", fdate(M.data_through), "", (M.final ? "final session" : sessionsLeft(M) ) )
+    );
+    body.append(tiles);
+
+    // chart
+    const card = el("div", { class: "card" }, el("h2", {}, "Return since " + fdate(DATA.start) + ", each paper account"));
+    const S = series(M);
+    const legend = el("div", { class: "legend", role: "group", "aria-label": "Show or hide lines" },
+      S.map(s => el("button", { "aria-pressed": !hidden.has(s.id), onclick: () => { hidden.has(s.id) ? hidden.delete(s.id) : hidden.add(s.id); render(); } },
+        el("span", { class: "sw" + (s.dash ? " dash" : ""), style: "background:" + s.color }), s.label)));
+    const chart = el("div", { class: "chart", id: "chart" });
+    card.append(legend, chart);
+    body.append(card);
+    drawChart(chart, M, S.filter(s => !hidden.has(s.id)));
+
+    // leaderboard
+    const lb = el("div", { class: "card", style: "margin-top:12px" }, el("h2", {}, "Leaderboard"));
+    const t = el("table", {}, el("thead", {}, el("tr", {}, ["Setup", "Return", "P&L", "Worst fall", "Closed (won)", "Open", "Invested"].map((h, i) => el("th", { class: i ? "n" : "" }, h)))));
+    const tb = el("tbody");
+    for (const s of ranked) {
+      const i = M.setups.indexOf(s);
+      tb.append(el("tr", {},
+        el("td", {}, el("span", { class: "sw", style: "background:" + COLORS[i] + ";margin-right:8px;vertical-align:middle" }), s.label),
+        el("td", { class: "n " + cls(s.ret), style: "font-weight:600" }, pct(s.ret)),
+        el("td", { class: "n " + cls(s.pnl) }, money(s.pnl, M.cur)),
+        el("td", { class: "n" }, pct(s.dd, 1)),
+        el("td", { class: "n" }, s.closed + " (" + s.wins + ")"),
+        el("td", { class: "n" }, s.open),
+        el("td", { class: "n" }, s.invested_pct.toFixed(0) + "%")));
+    }
+    if (idxRet != null) tb.append(el("tr", { class: "muted" }, el("td", {}, M.index_name + ", buy and hold"), el("td", { class: "n " + cls(idxRet) }, pct(idxRet)), el("td", { colspan: 5 })));
+    if (M.agent) { const a = (M.agent.equity.slice(-1)[0] / M.agent.capital - 1) * 100;
+      tb.append(el("tr", { class: "muted" }, el("td", {}, M.agent.label), el("td", { class: "n " + cls(a) }, pct(a)), el("td", { class: "n " + cls(a) }, money(M.agent.equity.slice(-1)[0] - M.agent.capital, M.cur)), el("td", { colspan: 4 }))); }
+    t.append(tb); lb.append(el("div", { class: "scroll" }, t)); body.append(lb);
+
+    // positions + trades
+    const g = el("div", { class: "grid2" });
+    const keys = ["all", ...M.setups.map(s => s.key)];
+    const label = (k) => k === "all" ? "All" : M.setups.find(s => s.key === k).label;
+    const chips = () => el("div", { class: "chips" }, keys.map(k => el("button", { "aria-pressed": posFilter === k, onclick: () => { posFilter = k; render(); } }, label(k))));
+    const pick = (arr) => posFilter === "all" ? arr : arr.filter(x => x.setup === posFilter);
+    const openT = pick(M.trades.filter(x => x.how === "open")).sort((a, b) => b.ret_pct - a.ret_pct);
+    const closedT = pick(M.trades.filter(x => x.how !== "open")).sort((a, b) => (b.exit_date || "").localeCompare(a.exit_date || ""));
+    const tbl = (rows, cols) => rows.length ? el("div", { class: "scroll tall" }, el("table", {},
+        el("thead", {}, el("tr", {}, cols.map(c => el("th", { class: c.n ? "n" : "" }, c.h)))),
+        el("tbody", {}, rows.map(r => el("tr", {}, cols.map(c => { const v = c.f(r); return el("td", { class: (c.n ? "n " : "") + (c.c ? c.c(r) : "") }, v); }))))))
+      : el("div", { class: "muted" }, "None yet.");
+    const setupCell = (r) => { const i = M.setups.findIndex(s => s.key === r.setup);
+      return el("span", { title: M.setups[i].label }, el("span", { class: "sw", style: "background:" + COLORS[i] + ";margin-right:6px;vertical-align:middle" }), r.symbol); };
+    g.append(el("div", { class: "card" }, el("h2", {}, "Open positions (" + openT.length + ")"), chips(),
+      tbl(openT, [{ h: "Stock", f: setupCell }, { h: "Bought", f: r => fdate(r.entry_date) }, { h: "Entry", n: 1, f: r => price(r.entry, M.cur) },
+        { h: "Last close", n: 1, f: r => price(r.exit, M.cur) }, { h: "Return", n: 1, f: r => pct(r.ret_pct), c: r => cls(r.ret_pct) }])));
+    g.append(el("div", { class: "card" }, el("h2", {}, "Closed trades (" + closedT.length + ")"), chips(),
+      tbl(closedT.slice(0, 40), [{ h: "Stock", f: setupCell }, { h: "In → out", f: r => fdate(r.entry_date) + " → " + fdate(r.exit_date) },
+        { h: "Why", f: r => r.how }, { h: "Return", n: 1, f: r => pct(r.ret_pct), c: r => cls(r.ret_pct) },
+        { h: "P&L", n: 1, f: r => money(r.pnl, M.cur), c: r => cls(r.pnl) }])));
+    body.append(g);
+
+    // next session
+    const nx = el("div", { class: "card", style: "margin-top:12px" }, el("h2", {}, "Orders for the next session"),
+      el("div", { class: "muted", style: "margin:-6px 0 12px" }, "Written before the session opens" + (DATA.orders_written ? " (" + DATA.orders_written.replace("T", " ") + " IST)" : "") + ". Paper only."));
+    const og = el("div", { class: "orders" });
+    M.setups.forEach((s, i) => {
+      const n = s.next || { exits_at_open: [], buys: [] };
+      const items = [...n.exits_at_open.map(x => "Sell " + x + " at the open"),
+        ...n.buys.map(b => b.symbol + ": " + b.order + (b.stop != null ? ", stop " + price(b.stop, M.cur) : ""))];
+      og.append(el("div", {}, el("h3", {}, el("span", { class: "sw", style: "background:" + COLORS[i] }), s.label),
+        items.length ? el("ul", {}, items.map(x => el("li", {}, x))) : el("div", { class: "muted" }, "Nothing to do.")));
+    });
+    nx.append(og); body.append(nx);
+
+    // rules
+    body.append(el("div", { class: "card", style: "margin-top:12px" }, el("h2", {}, "The rules (frozen for the whole test)"),
+      el("ul", { class: "rules" }, DATA.setups.map(s => el("li", {}, el("b", {}, s.label + ": "), s.rule)))));
+  }
+
+  function sessionsLeft(M) {
+    const end = new Date(DATA.end + "T00:00:00"), last = new Date(M.data_through + "T00:00:00");
+    let n = 0; for (let d = new Date(last); ; ) { d.setDate(d.getDate() + 1); if (d >= end) break; if (d.getDay() % 6) n++; }
+    return "about " + n + " weekdays left";
+  }
+  function tile(k, v, c, d) {
+    return el("div", { class: "card tile" }, el("div", { class: "k" }, k), el("div", { class: "v " + c }, v), el("div", { class: "d" }, d));
+  }
+
+  function drawChart(host, M, S) {
+    const W = Math.max(300, host.clientWidth || 600), H = W < 520 ? 240 : 320;
+    const m = { t: 10, r: 52, b: 26, l: 44 };
+    const n = M.dates.length;
+    const all = S.flatMap(s => s.vals).filter(v => v != null);
+    let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
+    if (hi - lo < 1) { hi += 0.5; lo -= 0.5; }
+    const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+    const x = (i) => m.l + (n === 1 ? (W - m.l - m.r) / 2 : i * (W - m.l - m.r) / (n - 1));
+    const y = (v) => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+    const NS = "http://www.w3.org/2000/svg";
+    const sv = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
+    const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Return since start, by setup" });
+    // y ticks
+    const step = niceStep((hi - lo) / 5);
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+      const yy = y(v);
+      svg.append(sv("line", { x1: m.l, x2: W - m.r, y1: yy, y2: yy, stroke: Math.abs(v) < 1e-9 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }));
+      const t = sv("text", { x: m.l - 6, y: yy + 4, "text-anchor": "end" }); t.textContent = (v > 0 ? "+" : "") + (+v.toFixed(2)) + "%"; svg.append(t);
+    }
+    // x ticks
+    const every = Math.max(1, Math.ceil(n / Math.floor((W - m.l - m.r) / 70)));
+    M.dates.forEach((d, i) => { if (i % every === 0 || (i === n - 1 && i % every >= every / 2)) {
+      const t = sv("text", { x: x(i), y: H - 6, "text-anchor": "middle" }); t.textContent = fdate(d); svg.append(t); } });
+    // lines
+    for (const s of S) {
+      let dstr = "", pen = false;
+      s.vals.forEach((v, i) => { if (v == null) { pen = false; return; } dstr += (pen ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1); pen = true; });
+      if (n > 1) svg.append(sv("path", { d: dstr, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", ...(s.dash ? { "stroke-dasharray": "5 4" } : {}) }));
+      const li = s.vals.length - 1 - [...s.vals].reverse().findIndex(v => v != null);
+      if (li < s.vals.length && s.vals[li] != null)
+        svg.append(sv("circle", { cx: x(li), cy: y(s.vals[li]), r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2 }));
+    }
+    // end labels (values), nudged apart
+    const ends = S.map(s => { const v = [...s.vals].reverse().find(v => v != null); return v == null ? null : { s, v, y: y(v) }; }).filter(Boolean).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 12) ends[i].y = ends[i - 1].y + 12;
+    for (const e of ends) { const t = sv("text", { x: W - m.r + 8, y: e.y + 4 }); t.textContent = pct(e.v, 1); svg.append(t); }
+    // hover
+    const cross = sv("line", { y1: m.t, y2: H - m.b, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" });
+    svg.append(cross);
+    const hit = sv("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" });
+    svg.append(hit);
+    const tip = el("div", { class: "tip" });
+    host.replaceChildren(svg, tip);
+    const move = (ev) => {
+      const r = svg.getBoundingClientRect(), px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
+      const sx = px * W / r.width;
+      const i = n === 1 ? 0 : Math.max(0, Math.min(n - 1, Math.round((sx - m.l) / ((W - m.l - m.r) / (n - 1)))));
+      cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+      const rows = S.map(s => ({ s, v: s.vals[i] })).filter(o => o.v != null).sort((a, b) => b.v - a.v);
+      tip.replaceChildren(el("div", { style: "font-weight:600;margin-bottom:4px" }, fdate(M.dates[i]) + " " + M.dates[i].slice(0, 4)),
+        ...rows.map(o => el("div", { class: "row" }, el("span", {}, el("span", { class: "sw" + (o.s.dash ? " dash" : ""), style: "background:" + o.s.color }), o.s.label),
+          el("span", { class: cls(o.v), style: "font-variant-numeric:tabular-nums" }, pct(o.v)))));
+      tip.style.display = "block";
+      const tw = tip.offsetWidth, left = x(i) * r.width / W;
+      tip.style.left = Math.max(0, Math.min(r.width - tw, left + (left > r.width / 2 ? -tw - 12 : 12))) + "px";
+      tip.style.top = "8px";
+    };
+    const leave = () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); };
+    hit.addEventListener("mousemove", move); hit.addEventListener("touchstart", move, { passive: true });
+    hit.addEventListener("touchmove", move, { passive: true }); hit.addEventListener("mouseleave", leave);
+  }
+  function niceStep(raw) {
+    const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+    return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+  }
+
+  let rw; window.addEventListener("resize", () => { clearTimeout(rw); rw = setTimeout(render, 150); });
+  setMarket(market === "us" ? "us" : "india");
+  load(); setInterval(load, 120000); setInterval(stamp, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+})();
+</script>
+</body>
+</html>
