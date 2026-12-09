@@ -280,12 +280,12 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     t.append(tb); lb.append(el("div", { class: "scroll" }, t)); body.append(lb);
 
     // open positions + trade log
-    const keys = ["all", ...M.setups.map(s => s.key)];
-    const label = (k) => k === "all" ? "All setups" : M.setups.find(s => s.key === k).label;
+    const keys = ["all", ...M.setups.map(s => s.key), ...((M.events || []).some(e => e.setup === "agent") || M.trades.some(t => t.setup === "agent") ? ["agent"] : [])];
+    const label = (k) => k === "all" ? "All" : k === "agent" ? (M.agent ? M.agent.label : "Watchlist agent") : M.setups.find(s => s.key === k).label;
     const chips = () => el("div", { class: "chips" }, keys.map(k => el("button", { "aria-pressed": posFilter === k, onclick: () => { posFilter = k; render(); } }, label(k))));
     const pick = (arr) => posFilter === "all" ? arr : arr.filter(x => x.setup === posFilter);
     const sIdx = (key) => M.setups.findIndex(s => s.key === key);
-    const sw = (key) => el("span", { class: "sw", style: "background:" + COLORS[sIdx(key)] + ";margin-right:6px;vertical-align:middle" });
+    const sw = (key) => el("span", { class: "sw", style: "background:" + (key === "agent" ? AGENT_COLOR : COLORS[sIdx(key)]) + ";margin-right:6px;vertical-align:middle" });
     const qtyf = (q) => M.cur === "$" ? (+q).toLocaleString("en-US", { maximumFractionDigits: 4 }) : (+q).toLocaleString("en-IN");
     const tbl = (rows, cols, extra = {}) => rows.length ? el("div", { class: "scroll tall" }, el("table", extra,
         el("thead", {}, el("tr", {}, cols.map(c => el("th", { class: c.n ? "n" : "" }, c.h)))),
@@ -332,11 +332,12 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
         el("span", { title: "Booked P&L plus open positions after the cost of selling them. The leaderboard values open positions at the last close before that cost, so it reads slightly higher." },
           "Total ", el("b", { class: cls(run + openPnl) }, money(run + openPnl, M.cur)))),
       el("div", { class: "muted", style: "margin:-4px 0 10px" },
-        "Times are IST. Prices are the paper fill; P&L is after trading costs (" + (M.cur === "$" ? "0.10%" : "0.25%") + " a side). " +
+        "Times are IST. Prices are the paper fill; P&L is after trading costs (" + (M.cur === "$" ? "0.10%" : "0.25%") + " a side" +
+        (keys.includes("agent") ? "; the watchlist agent pays brokerage, STT, stamp duty and exchange charges" : "") + "). " +
         "Buy-stops and stops fill during the session at their trigger price; the data is daily, so the exact minute isn't known."),
       tbl(shown, [
         { h: "Date", f: e => fdate(e.d) },
-        { h: "Time", f: e => e.t ? e.t + " open" : "during session" },
+        { h: "Time", f: e => e.t || "during session" },
         { h: "", f: e => el("span", { class: "side " + e.side.toLowerCase() }, e.side) },
         { h: "Stock", f: e => el("span", {}, sw(e.setup), e.sym) },
         { h: "Setup", f: e => label(e.setup) },
