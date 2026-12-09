@@ -48,7 +48,11 @@ h2 { font-size: 16px; margin: 0 0 12px; font-weight: 620; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; font-size: 13px; }
 .legend button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--ink); font: inherit; padding: 2px 0; cursor: pointer; }
 .legend button[aria-pressed="false"] { opacity: .35; }
-.sw { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.sw { width: 14px; height: 3px; border-radius: 2px; display: inline-block; flex: none; }
+.tag { display: inline-flex; align-items: center; gap: 6px; }
+.under { display: block; margin-top: 2px; font-size: 12px; color: var(--ink2); white-space: normal; min-width: 132px; max-width: 170px; }
+.under.nw { white-space: nowrap; min-width: 0; }
+.under .tag { align-items: baseline; } .under .sw { position: relative; top: -3px; }
 .sw.dash { background: repeating-linear-gradient(90deg, var(--ink2) 0 4px, transparent 4px 7px) !important; }
 .chart { position: relative; }
 .chart svg { display: block; width: 100%; overflow: visible; }
@@ -224,8 +228,21 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     return out;
   }
 
-  function render() {
+  // Rebuilding the page empties it for a moment, which used to drop the reader back to the top.
+  // render() keeps them in place: the control they clicked stays under the pointer (the tables around it
+  // change height with the filter), and with no control the scroll offset is kept. Tables keep their sideways scroll.
+  function render(btn) {
     if (!DATA) return;
+    const key = btn && btn.dataset ? btn.dataset.a : null, top = key ? btn.getBoundingClientRect().top : 0, y = window.scrollY;
+    const side = {}; document.querySelectorAll("[data-s]").forEach(s => { side[s.dataset.s] = s.scrollLeft; });
+    draw();
+    document.querySelectorAll("[data-s]").forEach(s => { if (side[s.dataset.s]) s.scrollLeft = side[s.dataset.s]; });
+    const again = key ? document.querySelector('[data-a="' + key + '"]') : null;
+    if (again) { window.scrollTo(0, y); window.scrollBy(0, again.getBoundingClientRect().top - top); again.focus({ preventScroll: true }); }
+    else window.scrollTo(0, y);
+  }
+
+  function draw() {
     $("#period").textContent = "Indian and US stocks · " + fdate(DATA.start) + " " + DATA.start.slice(0, 4) + " → 1 Jan " + DATA.end.slice(0, 4) +
       " · " + (DATA.status === "final" ? "finished" : "running");
     const M = DATA.markets[market], body = $("#body");
@@ -236,12 +253,13 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
         (M ? M.name : market) + " hasn't started yet: it starts with the first completed session after " + fdate(DATA.start) + "."));
       return;
     }
+    const mark = (color, dash) => el("span", { class: "sw" + (dash ? " dash" : ""), style: "background:" + color + ";margin-right:8px;vertical-align:middle" });
     const ranked = [...M.setups].sort((a, b) => b.ret - a.ret);
     const best = ranked[0], idxRet = M.index ? M.index.ret.filter(v => v != null).slice(-1)[0] : null;
     const tiles = el("div", { class: "tiles" },
-      tile("Best setup so far", pct(best.ret), cls(best.ret), best.label + " · " + money(best.pnl, M.cur)),
+      tile("Best setup so far", pct(best.ret), cls(best.ret), [mark(COLORS[M.setups.indexOf(best)]), best.label + " · " + money(best.pnl, M.cur)]),
       tile(M.index_name + ", buy and hold", pct(idxRet), cls(idxRet), "same period, no costs"),
-      M.agent ? tile(M.agent.label, pct((M.agent.equity.slice(-1)[0] / M.agent.capital - 1) * 100),
+      M.agent ? tile([mark(AGENT_COLOR), M.agent.label], pct((M.agent.equity.slice(-1)[0] / M.agent.capital - 1) * 100),
         cls(M.agent.equity.slice(-1)[0] - M.agent.capital), "started " + fdate(M.agent.started) + ", one session earlier")
         : tile("Setups ahead of the index", ranked.filter(s => idxRet != null && s.ret > idxRet).length + " of " + ranked.length, "", "after costs"),
       tile("Data through", fdate(M.data_through), "", (M.final ? "final session" : sessionsLeft(M) ) )
@@ -252,7 +270,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     const card = el("div", { class: "card" }, el("h2", {}, "Return since " + fdate(DATA.start) + ", each paper account"));
     const S = series(M);
     const legend = el("div", { class: "legend", role: "group", "aria-label": "Show or hide lines" },
-      S.map(s => el("button", { "aria-pressed": !hidden.has(s.id), onclick: () => { hidden.has(s.id) ? hidden.delete(s.id) : hidden.add(s.id); render(); } },
+      S.map(s => el("button", { "data-a": "line:" + s.id, "aria-pressed": !hidden.has(s.id), onclick: (e) => { hidden.has(s.id) ? hidden.delete(s.id) : hidden.add(s.id); render(e.currentTarget); } },
         el("span", { class: "sw" + (s.dash ? " dash" : ""), style: "background:" + s.color }), s.label)));
     const chart = el("div", { class: "chart", id: "chart" });
     card.append(legend, chart);
@@ -266,7 +284,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     for (const s of ranked) {
       const i = M.setups.indexOf(s);
       tb.append(el("tr", {},
-        el("td", {}, el("span", { class: "sw", style: "background:" + COLORS[i] + ";margin-right:8px;vertical-align:middle" }), s.label),
+        el("td", {}, mark(COLORS[i]), s.label),
         el("td", { class: "n " + cls(s.ret), style: "font-weight:600" }, pct(s.ret)),
         el("td", { class: "n " + cls(s.pnl) }, money(s.pnl, M.cur)),
         el("td", { class: "n" }, pct(s.dd, 1)),
@@ -274,20 +292,26 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
         el("td", { class: "n" }, s.open),
         el("td", { class: "n" }, s.invested_pct.toFixed(0) + "%")));
     }
-    if (idxRet != null) tb.append(el("tr", { class: "muted" }, el("td", {}, M.index_name + ", buy and hold"), el("td", { class: "n " + cls(idxRet) }, pct(idxRet)), el("td", { colspan: 5 })));
+    if (idxRet != null) tb.append(el("tr", { class: "muted" }, el("td", {}, mark("var(--ink2)", true), M.index_name + ", buy and hold"), el("td", { class: "n " + cls(idxRet) }, pct(idxRet)), el("td", { colspan: 5 })));
     if (M.agent) { const a = (M.agent.equity.slice(-1)[0] / M.agent.capital - 1) * 100;
-      tb.append(el("tr", { class: "muted" }, el("td", {}, M.agent.label), el("td", { class: "n " + cls(a) }, pct(a)), el("td", { class: "n " + cls(a) }, money(M.agent.equity.slice(-1)[0] - M.agent.capital, M.cur)), el("td", { colspan: 4 }))); }
+      tb.append(el("tr", { class: "muted" }, el("td", {}, mark(AGENT_COLOR), M.agent.label), el("td", { class: "n " + cls(a) }, pct(a)), el("td", { class: "n " + cls(a) }, money(M.agent.equity.slice(-1)[0] - M.agent.capital, M.cur)), el("td", { colspan: 4 }))); }
     t.append(tb); lb.append(el("div", { class: "scroll" }, t)); body.append(lb);
 
     // open positions + trade log
     const keys = ["all", ...M.setups.map(s => s.key), ...((M.events || []).some(e => e.setup === "agent") || M.trades.some(t => t.setup === "agent") ? ["agent"] : [])];
     const label = (k) => k === "all" ? "All" : k === "agent" ? (M.agent ? M.agent.label : "Watchlist agent") : M.setups.find(s => s.key === k).label;
-    const chips = () => el("div", { class: "chips" }, keys.map(k => el("button", { "aria-pressed": posFilter === k, onclick: () => { posFilter = k; render(); } }, label(k))));
-    const pick = (arr) => posFilter === "all" ? arr : arr.filter(x => x.setup === posFilter);
     const sIdx = (key) => M.setups.findIndex(s => s.key === key);
-    const sw = (key) => el("span", { class: "sw", style: "background:" + (key === "agent" ? AGENT_COLOR : COLORS[sIdx(key)]) + ";margin-right:6px;vertical-align:middle" });
+    const sw = (key) => el("span", { class: "sw", style: "background:" + (key === "agent" ? AGENT_COLOR : COLORS[sIdx(key)]) });
+    const tag = (key) => el("span", { class: "tag" }, sw(key), label(key));   // a colour mark never appears without its setup's name
+    // On a phone the table's first columns are all that fits, so the setup goes under the stock (and the time under the date).
+    const narrow = window.innerWidth < 720;
+    const stockCol = (sym) => narrow ? { h: "Stock / setup", f: r => [sym(r), el("span", { class: "under" }, tag(r.setup))] } : { h: "Stock", f: sym };
+    const setupCol = narrow ? [] : [{ h: "Setup", f: r => tag(r.setup) }];
+    const chips = (where) => el("div", { class: "chips", role: "group", "aria-label": "Filter by setup" }, keys.map(k => el("button",
+      { "data-a": where + ":" + k, "aria-pressed": posFilter === k, onclick: (e) => { posFilter = k; render(e.currentTarget); } }, k === "all" ? "All" : tag(k))));
+    const pick = (arr) => posFilter === "all" ? arr : arr.filter(x => x.setup === posFilter);
     const qtyf = (q) => M.cur === "$" ? (+q).toLocaleString("en-US", { maximumFractionDigits: 4 }) : (+q).toLocaleString("en-IN");
-    const tbl = (rows, cols, extra = {}) => rows.length ? el("div", { class: "scroll tall" }, el("table", extra,
+    const tbl = (id, rows, cols, extra = {}) => rows.length ? el("div", { class: "scroll tall", "data-s": id }, el("table", extra,
         el("thead", {}, el("tr", {}, cols.map(c => el("th", { class: c.n ? "n" : "" }, c.h)))),
         el("tbody", {}, rows.map(r => el("tr", r._tr || {}, cols.map(c => el("td", { class: (c.n ? "n " : "") + (c.c ? c.c(r) : "") }, c.f(r))))))))
       : el("div", { class: "muted" }, "None yet.");
@@ -295,9 +319,8 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     const openT = pick(M.trades.filter(x => x.how === "open")).sort((a, b) => b.ret_pct - a.ret_pct);
     const openPnl = openT.reduce((a, r) => a + r.pnl, 0);
     body.append(el("div", { class: "card", style: "margin-top:12px" },
-      el("h2", {}, "Open positions (" + openT.length + ")"), chips(),
-      tbl(openT, [{ h: "Stock", f: r => el("span", { title: label(r.setup) }, sw(r.setup), r.symbol) },
-        { h: "Setup", f: r => label(r.setup) },
+      el("h2", {}, "Open positions (" + openT.length + ")"), chips("pos"),
+      tbl("pos", openT, [stockCol(r => r.symbol), ...setupCol,
         { h: "Bought", f: r => fdate(r.entry_date) }, { h: "Qty", n: 1, f: r => qtyf(r.qty) },
         { h: "Buy price", n: 1, f: r => price(r.entry, M.cur) }, { h: "Last close", n: 1, f: r => price(r.exit, M.cur) },
         { h: "Value now", n: 1, f: r => money(r.qty * r.exit, M.cur).replace("+", "") },
@@ -323,7 +346,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     body.append(el("div", { class: "card", style: "margin-top:12px" },
       el("div", { class: "loghead" }, el("h2", { style: "margin:0" }, "Trade log: every buy and sell"),
         rows.length ? el("button", { class: "btn", onclick: csv }, "Download CSV") : null),
-      chips(),
+      chips("log"),
       el("div", { class: "sum" },
         el("span", {}, "Buys ", el("b", {}, rows.length - sells.length)),
         el("span", {}, "Sells ", el("b", {}, sells.length + (sells.length ? " (" + wins + " at a profit)" : ""))),
@@ -335,12 +358,11 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
         "Times are IST. Prices are the paper fill; P&L is after trading costs (" + (M.cur === "$" ? "0.10%" : "0.25%") + " a side" +
         (keys.includes("agent") ? "; the watchlist agent pays brokerage, STT, stamp duty and exchange charges" : "") + "). " +
         "Buy-stops and stops fill during the session at their trigger price; the data is daily, so the exact minute isn't known."),
-      tbl(shown, [
-        { h: "Date", f: e => fdate(e.d) },
-        { h: "Time", f: e => e.t || "during session" },
+      tbl("log", shown, [
+        ...(narrow ? [{ h: "Date", f: e => [fdate(e.d), el("span", { class: "under nw" }, e.t || "during session")] }]
+                   : [{ h: "Date", f: e => fdate(e.d) }, { h: "Time", f: e => e.t || "during session" }]),
         { h: "", f: e => el("span", { class: "side " + e.side.toLowerCase() }, e.side) },
-        { h: "Stock", f: e => el("span", {}, sw(e.setup), e.sym) },
-        { h: "Setup", f: e => label(e.setup) },
+        stockCol(e => e.sym), ...setupCol,
         { h: "Qty", n: 1, f: e => qtyf(e.qty) },
         { h: "Price", n: 1, f: e => price(e.px, M.cur) },
         { h: "Value", n: 1, f: e => money(e.qty * e.px, M.cur).replace("+", "") },
@@ -364,7 +386,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
 
     // rules
     body.append(el("div", { class: "card", style: "margin-top:12px" }, el("h2", {}, "The rules (frozen for the whole test)"),
-      el("ul", { class: "rules" }, DATA.setups.map(s => el("li", {}, el("b", {}, s.label + ": "), s.rule)))));
+      el("ul", { class: "rules" }, DATA.setups.map(s => el("li", {}, sIdx(s.key) < 0 ? null : mark(COLORS[sIdx(s.key)]), el("b", {}, s.label + ": "), s.rule)))));
   }
 
   function sessionsLeft(M) {
@@ -378,7 +400,8 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
 
   function drawChart(host, M, S) {
     const W = Math.max(300, host.clientWidth || 600), H = W < 520 ? 240 : 320;
-    const m = { t: 10, r: 52, b: 26, l: 44 };
+    const named = W >= 860;                                   // room to name each line at its end
+    const m = { t: 10, r: named ? 236 : 52, b: 26, l: 44 };
     const n = M.dates.length;
     const all = S.flatMap(s => s.vals).filter(v => v != null);
     let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
@@ -412,7 +435,12 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     // end labels (values), nudged apart
     const ends = S.map(s => { const v = [...s.vals].reverse().find(v => v != null); return v == null ? null : { s, v, y: y(v) }; }).filter(Boolean).sort((a, b) => a.y - b.y);
     for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 12) ends[i].y = ends[i - 1].y + 12;
-    for (const e of ends) { const t = sv("text", { x: W - m.r + 8, y: e.y + 4 }); t.textContent = pct(e.v, 1); svg.append(t); }
+    for (const e of ends) {
+      const x0 = W - m.r + 10;
+      if (named) svg.append(sv("line", { x1: x0, x2: x0 + 12, y1: e.y, y2: e.y, stroke: e.s.color, "stroke-width": 3, "stroke-linecap": "round", ...(e.s.dash ? { "stroke-dasharray": "4 3", "stroke-linecap": "butt" } : {}) }));
+      const t = sv("text", { x: named ? x0 + 18 : W - m.r + 8, y: e.y + 4 });
+      t.textContent = named ? e.s.label + "  " + pct(e.v, 1) : pct(e.v, 1); svg.append(t);
+    }
     // hover
     const cross = sv("line", { y1: m.t, y2: H - m.b, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" });
     svg.append(cross);
