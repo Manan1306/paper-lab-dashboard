@@ -45,8 +45,6 @@ h2 { font-size: 16px; margin: 0 0 12px; font-weight: 620; }
 .tile .v { font-size: 26px; font-weight: 650; margin-top: 2px; }
 .tile .d { font-size: 13px; color: var(--ink2); margin-top: 2px; }
 .up { color: var(--up); } .down { color: var(--down); }
-.grid2 { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 12px; }
-@media (min-width: 1060px) { .grid2 { grid-template-columns: 1fr 1fr; } }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; font-size: 13px; }
 .legend button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--ink); font: inherit; padding: 2px 0; cursor: pointer; }
 .legend button[aria-pressed="false"] { opacity: .35; }
@@ -76,6 +74,17 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .rules li { margin-bottom: 6px; font-size: 14px; }
 footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
 .empty { padding: 40px 0; text-align: center; color: var(--ink2); }
+.next { font-size: 12px; color: var(--ink2); text-align: right; max-width: 360px; }
+.side { display: inline-block; min-width: 38px; text-align: center; padding: 1px 6px; border-radius: 6px; font-size: 11px;
+  font-weight: 700; letter-spacing: .03em; border: 1px solid var(--ring); }
+.side.buy { background: var(--page); color: var(--ink); }
+.side.sell { background: var(--ink); color: var(--surface); }
+.loghead { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+.sum { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--ink2); margin-bottom: 10px; }
+.sum b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.btn { border: 1px solid var(--ring); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.log td.why { white-space: normal; min-width: 220px; color: var(--ink2); font-size: 13px; }
+.log tr.daystart td { border-top: 2px solid var(--grid); }
 </style>
 </head>
 <body>
@@ -87,6 +96,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     </div>
     <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
       <span class="live"><span class="dot" id="dot"></span><span id="updated">Loading…</span></span>
+      <span class="next" id="next"></span>
       <div class="seg" role="group" aria-label="Market">
         <button id="btn-india" aria-pressed="true">India</button>
         <button id="btn-us" aria-pressed="false">US</button>
@@ -101,7 +111,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     (₹5,00,000 in India, $10,000 in the US); returns include trading costs and value open positions at the latest close.
     Every order is written before the session it applies to, and results are recomputed from the frozen rules each run.
     Data from Yahoo Finance. Three weeks is far too short to tell a good setup from a lucky one.
-    The page checks for new data every 2 minutes. India updates after each Indian close (from about 18:45 IST, Mon-Fri);
+    Keep the page open and it updates itself (it checks every 2 minutes). India updates after each Indian close (from about 18:45 IST, Mon-Fri);
     the US updates after each US close (from about 06:15 IST, Tue-Sat). GitHub sometimes starts a run late.
   </footer>
 </div>
@@ -160,6 +170,37 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     const stale = Date.now() - new Date(DATA.generated).getTime() > (weekend ? 60 : 30) * 3600e3;
     $("#dot").classList.toggle("stale", stale || DATA.status === "final");
     $("#updated").textContent = (DATA.status === "final" ? "Final · " : "Live · ") + "updated " + ago(DATA.generated) + " (" + istTime(DATA.generated) + ")";
+    $("#next").textContent = nextUpdate();
+  }
+
+  // When the selected market's next numbers should arrive (scheduled runs; market holidays not counted).
+  const SLOTS = { india: { at: [18, 47], backups: "20:17 and 22:47", days: [1, 2, 3, 4, 5], lag: 0, what: "close" },
+                  us:    { at: [6, 17],  backups: "07:17 and 08:17", days: [2, 3, 4, 5, 6], lag: 1, what: "New York close" } };
+  function nextUpdate() {
+    if (!DATA || DATA.status === "final") return "";
+    const M = DATA.markets[market], S = SLOTS[market];
+    const ist = new Date(Date.now() + 5.5 * 3600e3);              // read with getUTC* = IST wall clock
+    const ymd = (d) => d.toISOString().slice(0, 10);
+    const slotOn = (d) => { const x = new Date(d); x.setUTCHours(S.at[0], S.at[1], 0, 0); return x; };
+    const session = (d) => { const x = new Date(d); x.setUTCDate(x.getUTCDate() - S.lag); return ymd(x); };
+    const hhmm = String(S.at[0]).padStart(2, "0") + ":" + String(S.at[1]).padStart(2, "0");
+    const have = M && M.started ? M.data_through : "";
+    // the latest slot at or before now, and the next one after now
+    let last = null, next = null;
+    for (let k = -7; k <= 7; k++) {
+      const d = new Date(ist); d.setUTCDate(d.getUTCDate() + k);
+      if (!S.days.includes(d.getUTCDay())) continue;
+      const t = slotOn(d);
+      if (t <= ist) last = t; else if (!next) next = t;
+    }
+    const dayName = (t) => ymd(t) === ymd(ist) ? "today" : t.toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+    if (last && have < session(last)) {
+      const late = (ist - last) / 60000;
+      if (late < 20) return "The " + fdate(session(last)) + " " + S.what + " is being added now. The page updates itself.";
+      if (late < 300) return "The " + fdate(session(last)) + " " + S.what + " is late (GitHub started the run late). Backup runs at " + S.backups + " IST.";
+      return "No data for " + fdate(session(last)) + ": a market holiday, or GitHub skipped the runs. Next try " + dayName(next) + " after " + hhmm + " IST.";
+    }
+    return "Next update: " + dayName(next) + " after " + hhmm + " IST, with the " + fdate(session(next)) + " " + S.what + ".";
   }
 
   function setMarket(m) {
@@ -189,6 +230,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
       " · " + (DATA.status === "final" ? "finished" : "running");
     const M = DATA.markets[market], body = $("#body");
     body.replaceChildren();
+    $("#next").textContent = nextUpdate();
     if (!M || !M.started) {
       body.append(el("div", { class: "card empty", style: "margin-top:20px" },
         (M ? M.name : market) + " hasn't started yet: it starts with the first completed session after " + fdate(DATA.start) + "."));
@@ -237,28 +279,74 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
       tb.append(el("tr", { class: "muted" }, el("td", {}, M.agent.label), el("td", { class: "n " + cls(a) }, pct(a)), el("td", { class: "n " + cls(a) }, money(M.agent.equity.slice(-1)[0] - M.agent.capital, M.cur)), el("td", { colspan: 4 }))); }
     t.append(tb); lb.append(el("div", { class: "scroll" }, t)); body.append(lb);
 
-    // positions + trades
-    const g = el("div", { class: "grid2" });
+    // open positions + trade log
     const keys = ["all", ...M.setups.map(s => s.key)];
-    const label = (k) => k === "all" ? "All" : M.setups.find(s => s.key === k).label;
+    const label = (k) => k === "all" ? "All setups" : M.setups.find(s => s.key === k).label;
     const chips = () => el("div", { class: "chips" }, keys.map(k => el("button", { "aria-pressed": posFilter === k, onclick: () => { posFilter = k; render(); } }, label(k))));
     const pick = (arr) => posFilter === "all" ? arr : arr.filter(x => x.setup === posFilter);
-    const openT = pick(M.trades.filter(x => x.how === "open")).sort((a, b) => b.ret_pct - a.ret_pct);
-    const closedT = pick(M.trades.filter(x => x.how !== "open")).sort((a, b) => (b.exit_date || "").localeCompare(a.exit_date || ""));
-    const tbl = (rows, cols) => rows.length ? el("div", { class: "scroll tall" }, el("table", {},
+    const sIdx = (key) => M.setups.findIndex(s => s.key === key);
+    const sw = (key) => el("span", { class: "sw", style: "background:" + COLORS[sIdx(key)] + ";margin-right:6px;vertical-align:middle" });
+    const qtyf = (q) => M.cur === "$" ? (+q).toLocaleString("en-US", { maximumFractionDigits: 4 }) : (+q).toLocaleString("en-IN");
+    const tbl = (rows, cols, extra = {}) => rows.length ? el("div", { class: "scroll tall" }, el("table", extra,
         el("thead", {}, el("tr", {}, cols.map(c => el("th", { class: c.n ? "n" : "" }, c.h)))),
-        el("tbody", {}, rows.map(r => el("tr", {}, cols.map(c => { const v = c.f(r); return el("td", { class: (c.n ? "n " : "") + (c.c ? c.c(r) : "") }, v); }))))))
+        el("tbody", {}, rows.map(r => el("tr", r._tr || {}, cols.map(c => el("td", { class: (c.n ? "n " : "") + (c.c ? c.c(r) : "") }, c.f(r))))))))
       : el("div", { class: "muted" }, "None yet.");
-    const setupCell = (r) => { const i = M.setups.findIndex(s => s.key === r.setup);
-      return el("span", { title: M.setups[i].label }, el("span", { class: "sw", style: "background:" + COLORS[i] + ";margin-right:6px;vertical-align:middle" }), r.symbol); };
-    g.append(el("div", { class: "card" }, el("h2", {}, "Open positions (" + openT.length + ")"), chips(),
-      tbl(openT, [{ h: "Stock", f: setupCell }, { h: "Bought", f: r => fdate(r.entry_date) }, { h: "Entry", n: 1, f: r => price(r.entry, M.cur) },
-        { h: "Last close", n: 1, f: r => price(r.exit, M.cur) }, { h: "Return", n: 1, f: r => pct(r.ret_pct), c: r => cls(r.ret_pct) }])));
-    g.append(el("div", { class: "card" }, el("h2", {}, "Closed trades (" + closedT.length + ")"), chips(),
-      tbl(closedT.slice(0, 40), [{ h: "Stock", f: setupCell }, { h: "In → out", f: r => fdate(r.entry_date) + " → " + fdate(r.exit_date) },
-        { h: "Why", f: r => r.how }, { h: "Return", n: 1, f: r => pct(r.ret_pct), c: r => cls(r.ret_pct) },
-        { h: "P&L", n: 1, f: r => money(r.pnl, M.cur), c: r => cls(r.pnl) }])));
-    body.append(g);
+
+    const openT = pick(M.trades.filter(x => x.how === "open")).sort((a, b) => b.ret_pct - a.ret_pct);
+    const openPnl = openT.reduce((a, r) => a + r.pnl, 0);
+    body.append(el("div", { class: "card", style: "margin-top:12px" },
+      el("h2", {}, "Open positions (" + openT.length + ")"), chips(),
+      tbl(openT, [{ h: "Stock", f: r => el("span", { title: label(r.setup) }, sw(r.setup), r.symbol) },
+        { h: "Setup", f: r => label(r.setup) },
+        { h: "Bought", f: r => fdate(r.entry_date) }, { h: "Qty", n: 1, f: r => qtyf(r.qty) },
+        { h: "Buy price", n: 1, f: r => price(r.entry, M.cur) }, { h: "Last close", n: 1, f: r => price(r.exit, M.cur) },
+        { h: "Value now", n: 1, f: r => money(r.qty * r.exit, M.cur).replace("+", "") },
+        { h: "Return", n: 1, f: r => pct(r.ret_pct), c: r => cls(r.ret_pct) },
+        { h: "P&L if sold", n: 1, f: r => money(r.pnl, M.cur), c: r => cls(r.pnl) }])));
+
+    // trade log: every buy and sell, oldest first for the running total, shown newest first
+    const ev = pick(M.events || []);
+    let run = 0;
+    const rows = ev.map(e => { if (e.side === "SELL") run += e.pnl; return { ...e, run }; });
+    const sells = rows.filter(e => e.side === "SELL"), wins = sells.filter(e => e.pnl > 0).length;
+    const shown = [...rows].reverse();
+    shown.forEach((e, i) => { if (i && e.d !== shown[i - 1].d) e._tr = { class: "daystart" }; });
+    const csv = () => {
+      const head = ["date", "time_ist", "action", "setup", "stock", "qty", "price", "value", "pnl_after_costs", "return_pct", "running_realised_pnl", "bought_on", "why"];
+      const q = (v) => v == null ? "" : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
+      const lines = [head.join(",")].concat(rows.map(e => [e.d, e.t || "during session", e.side, label(e.setup), e.sym, e.qty, e.px,
+        +(e.qty * e.px).toFixed(2), e.pnl == null ? "" : +e.pnl.toFixed(2), e.ret == null ? "" : +e.ret.toFixed(2), +e.run.toFixed(2), e.from || "", e.why].map(q).join(",")));
+      const a = el("a", { href: URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" })),
+        download: "paper-lab-" + market + "-" + (posFilter === "all" ? "all" : posFilter) + "-trades.csv" });
+      document.body.append(a); a.click(); a.remove();
+    };
+    body.append(el("div", { class: "card", style: "margin-top:12px" },
+      el("div", { class: "loghead" }, el("h2", { style: "margin:0" }, "Trade log: every buy and sell"),
+        rows.length ? el("button", { class: "btn", onclick: csv }, "Download CSV") : null),
+      chips(),
+      el("div", { class: "sum" },
+        el("span", {}, "Buys ", el("b", {}, rows.length - sells.length)),
+        el("span", {}, "Sells ", el("b", {}, sells.length + (sells.length ? " (" + wins + " at a profit)" : ""))),
+        el("span", {}, "Booked P&L ", el("b", { class: cls(run) }, money(run, M.cur))),
+        el("span", {}, "Open positions, if sold ", el("b", { class: cls(openPnl) }, money(openPnl, M.cur))),
+        el("span", { title: "Booked P&L plus open positions after the cost of selling them. The leaderboard values open positions at the last close before that cost, so it reads slightly higher." },
+          "Total ", el("b", { class: cls(run + openPnl) }, money(run + openPnl, M.cur)))),
+      el("div", { class: "muted", style: "margin:-4px 0 10px" },
+        "Times are IST. Prices are the paper fill; P&L is after trading costs (" + (M.cur === "$" ? "0.10%" : "0.25%") + " a side). " +
+        "Buy-stops and stops fill during the session at their trigger price; the data is daily, so the exact minute isn't known."),
+      tbl(shown, [
+        { h: "Date", f: e => fdate(e.d) },
+        { h: "Time", f: e => e.t ? e.t + " open" : "during session" },
+        { h: "", f: e => el("span", { class: "side " + e.side.toLowerCase() }, e.side) },
+        { h: "Stock", f: e => el("span", {}, sw(e.setup), e.sym) },
+        { h: "Setup", f: e => label(e.setup) },
+        { h: "Qty", n: 1, f: e => qtyf(e.qty) },
+        { h: "Price", n: 1, f: e => price(e.px, M.cur) },
+        { h: "Value", n: 1, f: e => money(e.qty * e.px, M.cur).replace("+", "") },
+        { h: "P&L", n: 1, f: e => e.pnl == null ? "" : money(e.pnl, M.cur), c: e => e.pnl == null ? "" : cls(e.pnl) },
+        { h: "Return", n: 1, f: e => e.ret == null ? "" : pct(e.ret), c: e => e.ret == null ? "" : cls(e.ret) },
+        { h: "Booked so far", n: 1, f: e => e.side === "SELL" ? money(e.run, M.cur) : "", c: e => e.side === "SELL" ? cls(e.run) : "" },
+        { h: "Why", f: e => e.why + (e.from ? " (bought " + fdate(e.from) + ")" : ""), c: () => "why" }], { class: "log" })));
 
     // next session
     const nx = el("div", { class: "card", style: "margin-top:12px" }, el("h2", {}, "Orders for the next session"),
