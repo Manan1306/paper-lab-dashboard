@@ -89,6 +89,16 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
 .btn { border: 1px solid var(--ring); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
 .log td.why { white-space: normal; min-width: 220px; color: var(--ink2); font-size: 13px; }
 .log tr.daystart td { border-top: 2px solid var(--grid); }
+.names { margin-top: 20px; }
+.names .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.names textarea, .names input { flex: 1 1 260px; min-width: 0; font: inherit; font-size: 15px; color: var(--ink); background: var(--page);
+  border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; }
+.names textarea { min-height: 44px; resize: vertical; }
+.names .go { border: 0; background: var(--ink); color: var(--surface); border-radius: 8px; padding: 9px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+.names .go[disabled] { opacity: .5; cursor: default; }
+.names .msg { margin-top: 8px; font-size: 13px; color: var(--ink2); min-height: 18px; }
+.names .msg.bad { color: var(--down); } .names .msg.ok { color: var(--up); }
+.names .link { border: 0; background: none; color: var(--ink2); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 0; }
 </style>
 </head>
 <body>
@@ -107,6 +117,8 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
       </div>
     </div>
   </header>
+
+  <div id="admin"></div>
 
   <div id="body"><div class="empty">Loading data…</div></div>
 
@@ -471,6 +483,59 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
     return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
   }
+
+  // ---- Names box. Shown only in a browser that was set up through the private setup link (…#setup=owner/repo) and a
+  // GitHub token. Both stay in this browser's storage; this page's code and host never hold them. Names typed here go
+  // straight to GitHub, which starts the private daily run with them. Nothing typed is kept or shown on this page.
+  const NKEY = "lab-names";
+  const ncfg = () => { try { return JSON.parse(localStorage.getItem(NKEY)); } catch (e) { return null; } };
+  const gh = (cfg, path, opt = {}) => fetch("https://api.github.com/repos/" + cfg.repo + path, { ...opt,
+    headers: { Authorization: "Bearer " + cfg.token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } });
+  function namesBox() {
+    const host = $("#admin"), setup = /^#setup=([\w.-]+\/[\w.-]+)$/.exec(location.hash), cfg = ncfg();
+    host.replaceChildren();
+    const msg = el("div", { class: "msg", role: "status" });
+    const say = (t, kind) => { msg.textContent = t; msg.className = "msg" + (kind ? " " + kind : ""); };
+    if (setup) {
+      const tok = el("input", { type: "password", autocomplete: "off", placeholder: "GitHub token", "aria-label": "GitHub token" });
+      const save = el("button", { class: "go" }, "Save on this device");
+      save.onclick = async () => {
+        const c = { repo: setup[1], token: tok.value.trim() };
+        if (!c.token) return say("Paste the token first.", "bad");
+        save.disabled = true; say("Checking…");
+        try {
+          const r = await gh(c, "/actions/workflows/daily.yml");
+          if (!r.ok) { save.disabled = false; return say(r.status === 401 ? "GitHub rejected that token." : "The token can't see the daily run (GitHub said " + r.status + "). It needs Actions: read and write on that one repository.", "bad"); }
+          localStorage.setItem(NKEY, JSON.stringify(c)); history.replaceState(null, "", location.pathname); namesBox();
+        } catch (e) { save.disabled = false; say("Couldn't reach GitHub. Try again.", "bad"); }
+      };
+      host.append(el("div", { class: "card names" }, el("h2", {}, "Set up the names box on this device"),
+        el("div", { class: "muted", style: "margin:-6px 0 10px" }, "The token is kept in this browser only and is sent to GitHub, nowhere else."),
+        el("div", { class: "row" }, tok, save), msg));
+      return;
+    }
+    if (!cfg) return;
+    const box = el("textarea", { rows: 1, placeholder: "PARAS 1580, SETL", "aria-label": "Stock names", autocapitalize: "characters", spellcheck: "false" });
+    const go = el("button", { class: "go" }, "Add to the agent");
+    go.onclick = async () => {
+      const names = box.value.replace(/\s*\n+\s*/g, ", ").trim();
+      if (!names) return say("Type at least one name.", "bad");
+      go.disabled = true; say("Sending…");
+      try {
+        const r = await gh(cfg, "/actions/workflows/daily.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { mode: "morning", names } }) });
+        if (r.status === 204) { box.value = ""; say("Sent at " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false }) + ". The agent adds them and re-plans in about 5 minutes.", "ok"); }
+        else say(r.status === 401 ? "GitHub rejected the token (expired?). Remove it below and set up again." : "GitHub refused (" + r.status + "). Nothing was added.", "bad");
+      } catch (e) { say("Couldn't reach GitHub. Nothing was added; try again.", "bad"); }
+      go.disabled = false;
+    };
+    const forget = el("button", { class: "link", onclick: () => { localStorage.removeItem(NKEY); namesBox(); } }, "Remove from this device");
+    host.append(el("div", { class: "card names" }, el("h2", {}, "Add names for the next session"),
+      el("div", { class: "muted", style: "margin:-6px 0 10px" }, "Symbols separated by commas. A number after a symbol is its pivot (optional). Only you see this box."),
+      el("div", { class: "row" }, box, go), msg,
+      el("div", { style: "margin-top:6px;display:flex;gap:14px;flex-wrap:wrap" },
+        el("a", { class: "link", href: "https://github.com/" + cfg.repo + "/actions", target: "_blank", rel: "noopener" }, "See the run"), forget)));
+  }
+  namesBox(); window.addEventListener("hashchange", namesBox);
 
   let rw; window.addEventListener("resize", () => { clearTimeout(rw); rw = setTimeout(render, 150); });
   setMarket(market === "us" ? "us" : "india");
