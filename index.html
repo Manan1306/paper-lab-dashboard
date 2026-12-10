@@ -172,7 +172,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
       const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" });
       if (!r.ok) throw new Error(r.status);
       const d = await r.json();
-      if (d.generated !== lastGen) { lastGen = d.generated; DATA = d; render(); }
+      if (d.generated !== lastGen) { lastGen = d.generated; DATA = d; render(); namesBox(); }
       stamp();
     } catch (e) {
       $("#updated").textContent = "Couldn't reach the data, retrying…";
@@ -484,56 +484,58 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
   }
 
-  // ---- Names box. Shown only in a browser that was set up through the private setup link (…#setup=owner/repo) and a
-  // GitHub token. Both stay in this browser's storage; this page's code and host never hold them. Names typed here go
-  // straight to GitHub, which starts the private daily run with them. Nothing typed is kept or shown on this page.
-  const NKEY = "lab-names";
-  const ncfg = () => { try { return JSON.parse(localStorage.getItem(NKEY)); } catch (e) { return null; } };
-  const gh = (cfg, path, opt = {}) => fetch("https://api.github.com/repos/" + cfg.repo + path, { ...opt,
-    headers: { Authorization: "Bearer " + cfg.token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } });
+  // Names box. It shows only in a browser that once opened the owner's link (#k=<key>). The pasted text is encrypted
+  // here with that key and left on a public relay; the agent's next run reads it with the same key. No key, no box.
+  const NKEY = "lab-names", NSENT = "lab-names-sent", RELAY = "https://ntfy.sh/";
+  const nkey = () => { try { return (JSON.parse(localStorage.getItem(NKEY)) || {}).k || null; } catch (e) { return null; } };
+  const sha = async t => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)));
+  async function seal(k, names) {
+    const key = await crypto.subtle.importKey("raw", await sha("enc:" + k), "AES-GCM", false, ["encrypt"]);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify({ names, t: Date.now() }))));
+    const all = new Uint8Array(12 + ct.length); all.set(iv); all.set(ct, 12);
+    let s = ""; all.forEach(b => { s += String.fromCharCode(b); });
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  const topicOf = async k => "pl" + [...await sha("topic:" + k)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 40);
+  const hhmm = ms => new Date(ms).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  function namesState() {           // what happened to the last list sent from this device
+    let s = null; try { s = JSON.parse(localStorage.getItem(NSENT)); } catch (e) {}
+    if (!s || !s.t) return null;
+    const got = DATA && DATA.names_inbox && DATA.names_inbox.time * 1000 >= s.t - 60000;
+    if (got) return ["Your last list (" + hhmm(s.t) + ") reached the agent.", "ok"];
+    if (Date.now() - s.t > 12 * 3600e3) return ["Your list from " + hhmm(s.t) + " was not picked up within 12 hours. Send it again.", "bad"];
+    return ["Your list from " + hhmm(s.t) + " is waiting. The agent reads the box at its next run (evenings about 18:45, 20:15, 22:45; mornings from 06:15).", ""];
+  }
   function namesBox() {
-    const host = $("#admin"), setup = /^#setup=([\w.-]+\/[\w.-]+)$/.exec(location.hash), cfg = ncfg();
+    const host = $("#admin"), link = /^#k=([A-Za-z0-9_-]{20,80})$/.exec(location.hash);
+    if (link) { localStorage.setItem(NKEY, JSON.stringify({ k: link[1] })); history.replaceState(null, "", location.pathname); }
+    const k = nkey(), keep = host.querySelector("textarea");
+    const typed = keep ? keep.value : "";
     host.replaceChildren();
+    if (!k) return;
     const msg = el("div", { class: "msg", role: "status" });
     const say = (t, kind) => { msg.textContent = t; msg.className = "msg" + (kind ? " " + kind : ""); };
-    if (setup) {
-      const tok = el("input", { type: "password", autocomplete: "off", placeholder: "GitHub token", "aria-label": "GitHub token" });
-      const save = el("button", { class: "go" }, "Save on this device");
-      save.onclick = async () => {
-        const c = { repo: setup[1], token: tok.value.trim() };
-        if (!c.token) return say("Paste the token first.", "bad");
-        save.disabled = true; say("Checking…");
-        try {
-          const r = await gh(c, "/actions/workflows/daily.yml");
-          if (!r.ok) { save.disabled = false; return say(r.status === 401 ? "GitHub rejected that token." : "The token can't see the daily run (GitHub said " + r.status + "). It needs Actions: read and write on that one repository.", "bad"); }
-          localStorage.setItem(NKEY, JSON.stringify(c)); history.replaceState(null, "", location.pathname); namesBox();
-        } catch (e) { save.disabled = false; say("Couldn't reach GitHub. Try again.", "bad"); }
-      };
-      host.append(el("div", { class: "card names" }, el("h2", {}, "Set up the names box on this device"),
-        el("div", { class: "muted", style: "margin:-6px 0 10px" }, "The token is kept in this browser only and is sent to GitHub, nowhere else."),
-        el("div", { class: "row" }, tok, save), msg));
-      return;
-    }
-    if (!cfg) return;
-    const box = el("textarea", { rows: 1, placeholder: "PARAS 1580, SETL", "aria-label": "Stock names", autocapitalize: "characters", spellcheck: "false" });
-    const go = el("button", { class: "go" }, "Add to the agent");
+    const box = el("textarea", { rows: 2, placeholder: "PARAS 1580, SETL", "aria-label": "Stock names", autocapitalize: "characters", spellcheck: "false" });
+    box.value = typed;
+    const go = el("button", { class: "go" }, "Send to the agent");
     go.onclick = async () => {
-      const names = box.value.replace(/\s*\n+\s*/g, ", ").trim();
+      const names = box.value.replace(/\s*\n+\s*/g, ", ").trim().slice(0, 2000);
       if (!names) return say("Type at least one name.", "bad");
       go.disabled = true; say("Sending…");
       try {
-        const r = await gh(cfg, "/actions/workflows/daily.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { mode: "morning", names } }) });
-        if (r.status === 204) { box.value = ""; say("Sent at " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false }) + ". The agent adds them and re-plans in about 5 minutes.", "ok"); }
-        else say(r.status === 401 ? "GitHub rejected the token (expired?). Remove it below and set up again." : "GitHub refused (" + r.status + "). Nothing was added.", "bad");
-      } catch (e) { say("Couldn't reach GitHub. Nothing was added; try again.", "bad"); }
+        const r = await fetch(RELAY + await topicOf(k), { method: "POST", body: await seal(k, names) });
+        if (r.ok) { localStorage.setItem(NSENT, JSON.stringify({ t: Date.now() })); box.value = ""; const st = namesState(); say("Sent. " + st[0].replace(/^Your list from [^.]* is waiting\. /, ""), "ok"); }
+        else say("The relay refused it (" + r.status + "). Nothing was sent; try again in a minute.", "bad");
+      } catch (e) { say("Couldn't send. Check the connection and try again; nothing was sent.", "bad"); }
       go.disabled = false;
     };
-    const forget = el("button", { class: "link", onclick: () => { localStorage.removeItem(NKEY); namesBox(); } }, "Remove from this device");
+    const forget = el("button", { class: "link", onclick: () => { localStorage.removeItem(NKEY); localStorage.removeItem(NSENT); namesBox(); } }, "Remove the box from this device");
+    const st = namesState(); if (st) say(st[0], st[1]);
     host.append(el("div", { class: "card names" }, el("h2", {}, "Add names for the next session"),
-      el("div", { class: "muted", style: "margin:-6px 0 10px" }, "Symbols separated by commas. A number after a symbol is its pivot (optional). Only you see this box."),
+      el("div", { class: "muted", style: "margin:-6px 0 10px" }, "Symbols separated by commas or new lines. A number after a symbol is its pivot (optional). Only a browser that opened your private link shows this box."),
       el("div", { class: "row" }, box, go), msg,
-      el("div", { style: "margin-top:6px;display:flex;gap:14px;flex-wrap:wrap" },
-        el("a", { class: "link", href: "https://github.com/" + cfg.repo + "/actions", target: "_blank", rel: "noopener" }, "See the run"), forget)));
+      el("div", { style: "margin-top:6px" }, forget)));
   }
   namesBox(); window.addEventListener("hashchange", namesBox);
 
