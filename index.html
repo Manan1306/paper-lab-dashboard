@@ -321,9 +321,9 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     body.append(el("div", { class: "card", style: "margin-top:12px" },
       el("h2", {}, "Open positions (" + openT.length + ")"), chips("pos"),
       tbl("pos", openT, [stockCol(r => r.symbol), ...setupCol,
-        { h: "Bought", f: r => fdate(r.entry_date) }, { h: "Qty", n: 1, f: r => qtyf(r.qty) },
+        { h: "Bought", f: r => fdate(r.entry_date) }, { h: "Qty", n: 1, f: r => r.qty == null ? "—" : qtyf(r.qty) },
         { h: "Buy price", n: 1, f: r => price(r.entry, M.cur) }, { h: "Last close", n: 1, f: r => price(r.exit, M.cur) },
-        { h: "Value now", n: 1, f: r => money(r.qty * r.exit, M.cur).replace("+", "") },
+        { h: "Value now", n: 1, f: r => money(r.val ?? r.qty * r.exit, M.cur).replace("+", "") },
         { h: "Return", n: 1, f: r => pct(r.ret_pct), c: r => cls(r.ret_pct) },
         { h: "P&L if sold", n: 1, f: r => money(r.pnl, M.cur), c: r => cls(r.pnl) }])));
 
@@ -338,7 +338,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
       const head = ["date", "time_ist", "action", "setup", "stock", "qty", "price", "value", "pnl_after_costs", "return_pct", "running_realised_pnl", "bought_on", "why"];
       const q = (v) => v == null ? "" : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
       const lines = [head.join(",")].concat(rows.map(e => [e.d, e.t || "during session", e.side, label(e.setup), e.sym, e.qty, e.px,
-        +(e.qty * e.px).toFixed(2), e.pnl == null ? "" : +e.pnl.toFixed(2), e.ret == null ? "" : +e.ret.toFixed(2), +e.run.toFixed(2), e.from || "", e.why].map(q).join(",")));
+        +(e.val ?? e.qty * e.px).toFixed(2), e.pnl == null ? "" : +e.pnl.toFixed(2), e.ret == null ? "" : +e.ret.toFixed(2), +e.run.toFixed(2), e.from || "", e.why].map(q).join(",")));
       const a = el("a", { href: URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" })),
         download: "paper-lab-" + market + "-" + (posFilter === "all" ? "all" : posFilter) + "-trades.csv" });
       document.body.append(a); a.click(); a.remove();
@@ -357,15 +357,16 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
       el("div", { class: "muted", style: "margin:-4px 0 10px" },
         "Times are IST. Prices are the paper fill; P&L is after trading costs (" + (M.cur === "$" ? "0.10%" : "0.25%") + " a side" +
         (keys.includes("agent") ? "; the watchlist agent pays brokerage, STT, stamp duty and exchange charges" : "") + "). " +
-        "Buy-stops and stops fill during the session at their trigger price; the data is daily, so the exact minute isn't known."),
+        "Buy-stops and stops fill during the session at their trigger price; the data is daily, so the exact minute isn't known." +
+        ((M.events || []).some(e => e.hid) ? " \"Private name\" rows are stocks from a paid list: the result is shown, the stock, quantity and price are not." : "")),
       tbl("log", shown, [
         ...(narrow ? [{ h: "Date", f: e => [fdate(e.d), el("span", { class: "under nw" }, e.t || "during session")] }]
                    : [{ h: "Date", f: e => fdate(e.d) }, { h: "Time", f: e => e.t || "during session" }]),
         { h: "", f: e => el("span", { class: "side " + e.side.toLowerCase() }, e.side) },
         stockCol(e => e.sym), ...setupCol,
-        { h: "Qty", n: 1, f: e => qtyf(e.qty) },
+        { h: "Qty", n: 1, f: e => e.qty == null ? "—" : qtyf(e.qty) },
         { h: "Price", n: 1, f: e => price(e.px, M.cur) },
-        { h: "Value", n: 1, f: e => money(e.qty * e.px, M.cur).replace("+", "") },
+        { h: "Value", n: 1, f: e => money(e.val ?? e.qty * e.px, M.cur).replace("+", "") },
         { h: "P&L", n: 1, f: e => e.pnl == null ? "" : money(e.pnl, M.cur), c: e => e.pnl == null ? "" : cls(e.pnl) },
         { h: "Return", n: 1, f: e => e.ret == null ? "" : pct(e.ret), c: e => e.ret == null ? "" : cls(e.ret) },
         { h: "Booked so far", n: 1, f: e => e.side === "SELL" ? money(e.run, M.cur) : "", c: e => e.side === "SELL" ? cls(e.run) : "" },
