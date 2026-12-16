@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Paper lab: 5 swing setups, India and US</title>
+<title>Paper lab: swing setups and long-run accounts</title>
 <style>
 :root {
   color-scheme: light;
@@ -105,7 +105,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
 <div class="wrap">
   <header>
     <div>
-      <h1>Paper lab: 5 swing setups</h1>
+      <h1 id="title">Paper lab: 5 swing setups</h1>
       <div class="sub" id="period">Indian and US stocks</div>
     </div>
     <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
@@ -114,6 +114,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
       <div class="seg" role="group" aria-label="Market">
         <button id="btn-india" aria-pressed="true">India</button>
         <button id="btn-us" aria-pressed="false">US</button>
+        <button id="btn-long" aria-pressed="false">Long run</button>
       </div>
     </div>
   </header>
@@ -122,7 +123,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
 
   <div id="body"><div class="empty">Loading data…</div></div>
 
-  <footer>
+  <footer id="foot">
     Paper trading only: no broker, no real orders, not investment advice. Each setup is its own paper account
     (₹5,00,000 in India, $10,000 in the US); returns include trading costs and value open positions at the latest close.
     Every order is written before the session it applies to, and results are recomputed from the frozen rules each run.
@@ -136,6 +137,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
 (() => {
   const COLORS = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)"];
   const AGENT_COLOR = "var(--s6)";
+  const FOOT = document.querySelector("#foot").textContent;
   let DATA = null, market = localStorage.getItem("lab-market") || "india";
   let hidden = new Set(), posFilter = "all", lastGen = null;
 
@@ -184,16 +186,18 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     const ist = new Date(Date.now() + 5.5 * 3600e3), wd = ist.getUTCDay();
     const weekend = wd === 0 || (wd === 1 && ist.getUTCHours() < 12);   // last run is Saturday morning
     const stale = Date.now() - new Date(DATA.generated).getTime() > (weekend ? 60 : 30) * 3600e3;
-    $("#dot").classList.toggle("stale", stale || DATA.status === "final");
-    $("#updated").textContent = (DATA.status === "final" ? "Final · " : "Live · ") + "updated " + ago(DATA.generated) + " (" + istTime(DATA.generated) + ")";
+    const done = DATA.status === "final" && market !== "long";
+    $("#dot").classList.toggle("stale", stale || done);
+    $("#updated").textContent = (done ? "Final · " : "Live · ") + "updated " + ago(DATA.generated) + " (" + istTime(DATA.generated) + ")";
     $("#next").textContent = nextUpdate();
   }
 
   // When the selected market's next numbers should arrive (scheduled runs; market holidays not counted).
   const SLOTS = { india: { at: [18, 47], backups: "20:17 and 22:47", days: [1, 2, 3, 4, 5], lag: 0, what: "close" },
                   us:    { at: [6, 17],  backups: "07:17 and 08:17", days: [2, 3, 4, 5, 6], lag: 1, what: "New York close" } };
+  SLOTS.long = SLOTS.india;
   function nextUpdate() {
-    if (!DATA || DATA.status === "final") return "";
+    if (!DATA || (DATA.status === "final" && market !== "long")) return "";
     const M = DATA.markets[market], S = SLOTS[market];
     const ist = new Date(Date.now() + 5.5 * 3600e3);              // read with getUTC* = IST wall clock
     const ymd = (d) => d.toISOString().slice(0, 10);
@@ -222,15 +226,18 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
   function setMarket(m) {
     market = m; localStorage.setItem("lab-market", m); hidden = new Set(); posFilter = "all";
     $("#btn-india").setAttribute("aria-pressed", m === "india"); $("#btn-us").setAttribute("aria-pressed", m === "us");
-    render();
+    $("#btn-long").setAttribute("aria-pressed", m === "long");
+    render(); stamp();
   }
   $("#btn-india").onclick = () => setMarket("india");
   $("#btn-us").onclick = () => setMarket("us");
+  $("#btn-long").onclick = () => setMarket("long");
 
   function series(M) {
     const out = M.setups.map((s, i) => ({ id: s.key, label: s.label, color: COLORS[i],
       vals: s.equity.map(v => (v / M.capital - 1) * 100) }));
     if (M.index) out.push({ id: "index", label: M.index.name + " (buy and hold)", color: "var(--ink2)", dash: true, vals: M.index.ret });
+    if (M.total) out.push({ id: "total", label: M.total.label, color: "var(--ink)", vals: M.total.equity.map(v => (v / M.total.capital - 1) * 100) });
     if (M.agent) {
       const map = Object.fromEntries(M.agent.dates.map((d, i) => [d, (M.agent.equity[i] / M.agent.capital - 1) * 100]));
       let last = null;
@@ -257,29 +264,38 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
   function draw() {
     $("#period").textContent = "Indian and US stocks · " + fdate(DATA.start) + " " + DATA.start.slice(0, 4) + " → 1 Jan " + DATA.end.slice(0, 4) +
       " · " + (DATA.status === "final" ? "finished" : "running");
-    const M = DATA.markets[market], body = $("#body");
+    const M = DATA.markets[market], body = $("#body"), long = market === "long";
+    const start = M && M.start || DATA.start, unit = long ? "account" : "setup", year = (d) => fdate(d) + " " + d.slice(0, 4);
     body.replaceChildren();
+    $("#title").textContent = long ? "Long run: 4 paper accounts" : "Paper lab: 5 swing setups";
+    $("#foot").textContent = long ? "Paper trading only: no broker, no real orders, not investment advice. Each strategy has its own paper account of ₹10,00,000. " +
+      "Returns include 0.25% cost and slippage a side; idle cash earns 5% a year; splits and dividends don't change a holding's value. " +
+      "Every order is written before the session it applies to, and each session is processed once, so past trades are never rewritten. Data from Yahoo Finance. " +
+      "Updates after each Indian close (from about 18:45 IST, Mon-Fri). GitHub sometimes starts a run late." : FOOT;
+    if (long && M) $("#period").textContent = "Indian stocks and ETFs · from " + year(start) + " · first review " + year(M.review);
     $("#next").textContent = nextUpdate();
     if (!M || !M.started) {
       body.append(el("div", { class: "card empty", style: "margin-top:20px" },
-        (M ? M.name : market) + " hasn't started yet: it starts with the first completed session after " + fdate(DATA.start) + "."));
+        (long ? "The long-run accounts aren't here yet." : (M ? M.name : market) + " hasn't started yet: it starts with the first completed session after " + fdate(DATA.start) + ".")));
       return;
     }
     const mark = (color, dash) => el("span", { class: "sw" + (dash ? " dash" : ""), style: "background:" + color + ";margin-right:8px;vertical-align:middle" });
     const ranked = [...M.setups].sort((a, b) => b.ret - a.ret);
     const best = ranked[0], idxRet = M.index ? M.index.ret.filter(v => v != null).slice(-1)[0] : null;
     const tiles = el("div", { class: "tiles" },
-      tile("Best setup so far", pct(best.ret), cls(best.ret), [mark(COLORS[M.setups.indexOf(best)]), best.label + " · " + money(best.pnl, M.cur)]),
-      tile(M.index_name + ", buy and hold", pct(idxRet), cls(idxRet), "same period, no costs"),
+      long ? tile("All four together", pct((M.total.equity.slice(-1)[0] / M.total.capital - 1) * 100), cls(M.total.equity.slice(-1)[0] - M.total.capital),
+        money(M.total.equity.slice(-1)[0], M.cur).replace("+", "") + " from " + money(M.total.capital, M.cur).replace("+", "")) : null,
+      tile("Best " + unit + " so far", pct(best.ret), cls(best.ret), [mark(COLORS[M.setups.indexOf(best)]), best.label + " · " + money(best.pnl, M.cur)]),
+      tile(M.index_name + ", buy and hold", pct(idxRet), cls(idxRet), long ? "same start, same costs" : "same period, no costs"),
       M.agent ? tile([mark(AGENT_COLOR), M.agent.label], pct((M.agent.equity.slice(-1)[0] / M.agent.capital - 1) * 100),
         cls(M.agent.equity.slice(-1)[0] - M.agent.capital), "started " + fdate(M.agent.started) + ", one session earlier")
-        : tile("Setups ahead of the index", ranked.filter(s => idxRet != null && s.ret > idxRet).length + " of " + ranked.length, "", "after costs"),
-      tile("Data through", fdate(M.data_through), "", (M.final ? "final session" : sessionsLeft(M) ) )
+        : long ? null : tile("Setups ahead of the index", ranked.filter(s => idxRet != null && s.ret > idxRet).length + " of " + ranked.length, "", "after costs"),
+      tile("Data through", fdate(M.data_through), "", (long ? (M.dates.length - 1) + " sessions so far" : M.final ? "final session" : sessionsLeft(M) ) )
     );
     body.append(tiles);
 
     // chart
-    const card = el("div", { class: "card" }, el("h2", {}, "Return since " + fdate(DATA.start) + ", each paper account"));
+    const card = el("div", { class: "card" }, el("h2", {}, "Return since " + fdate(start) + (long ? " close" : "") + ", each paper account"));
     const S = series(M);
     const legend = el("div", { class: "legend", role: "group", "aria-label": "Show or hide lines" },
       S.map(s => el("button", { "data-a": "line:" + s.id, "aria-pressed": !hidden.has(s.id), onclick: (e) => { hidden.has(s.id) ? hidden.delete(s.id) : hidden.add(s.id); render(e.currentTarget); } },
@@ -291,7 +307,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
 
     // leaderboard
     const lb = el("div", { class: "card", style: "margin-top:12px" }, el("h2", {}, "Leaderboard"));
-    const t = el("table", {}, el("thead", {}, el("tr", {}, ["Setup", "Return", "P&L", "Worst fall", "Closed (won)", "Open", "Invested"].map((h, i) => el("th", { class: i ? "n" : "" }, h)))));
+    const t = el("table", {}, el("thead", {}, el("tr", {}, [long ? "Account" : "Setup", "Return", "P&L", "Worst fall", "Closed (won)", "Open", "Invested"].map((h, i) => el("th", { class: i ? "n" : "" }, h)))));
     const tb = el("tbody");
     for (const s of ranked) {
       const i = M.setups.indexOf(s);
@@ -305,6 +321,8 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
         el("td", { class: "n" }, s.invested_pct.toFixed(0) + "%")));
     }
     if (idxRet != null) tb.append(el("tr", { class: "muted" }, el("td", {}, mark("var(--ink2)", true), M.index_name + ", buy and hold"), el("td", { class: "n " + cls(idxRet) }, pct(idxRet)), el("td", { colspan: 5 })));
+    if (M.total) { const v = M.total.equity.slice(-1)[0], a = (v / M.total.capital - 1) * 100;
+      tb.append(el("tr", {}, el("td", {}, mark("var(--ink)"), M.total.label), el("td", { class: "n " + cls(a), style: "font-weight:600" }, pct(a)), el("td", { class: "n " + cls(a) }, money(v - M.total.capital, M.cur)), el("td", { colspan: 4 }))); }
     if (M.agent) { const a = (M.agent.equity.slice(-1)[0] / M.agent.capital - 1) * 100;
       tb.append(el("tr", { class: "muted" }, el("td", {}, mark(AGENT_COLOR), M.agent.label), el("td", { class: "n " + cls(a) }, pct(a)), el("td", { class: "n " + cls(a) }, money(M.agent.equity.slice(-1)[0] - M.agent.capital, M.cur)), el("td", { colspan: 4 }))); }
     t.append(tb); lb.append(el("div", { class: "scroll" }, t)); body.append(lb);
@@ -317,9 +335,9 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     const tag = (key) => el("span", { class: "tag" }, sw(key), label(key));   // a colour mark never appears without its setup's name
     // On a phone the table's first columns are all that fits, so the setup goes under the stock (and the time under the date).
     const narrow = window.innerWidth < 720;
-    const stockCol = (sym) => narrow ? { h: "Stock / setup", f: r => [sym(r), el("span", { class: "under" }, tag(r.setup))] } : { h: "Stock", f: sym };
-    const setupCol = narrow ? [] : [{ h: "Setup", f: r => tag(r.setup) }];
-    const chips = (where) => el("div", { class: "chips", role: "group", "aria-label": "Filter by setup" }, keys.map(k => el("button",
+    const stockCol = (sym) => narrow ? { h: "Stock / " + unit, f: r => [sym(r), el("span", { class: "under" }, tag(r.setup))] } : { h: "Stock", f: sym };
+    const setupCol = narrow ? [] : [{ h: long ? "Account" : "Setup", f: r => tag(r.setup) }];
+    const chips = (where) => el("div", { class: "chips", role: "group", "aria-label": "Filter by " + unit }, keys.map(k => el("button",
       { "data-a": where + ":" + k, "aria-pressed": posFilter === k, onclick: (e) => { posFilter = k; render(e.currentTarget); } }, k === "all" ? "All" : tag(k))));
     const pick = (arr) => posFilter === "all" ? arr : arr.filter(x => x.setup === posFilter);
     const qtyf = (q) => M.cur === "$" ? (+q).toLocaleString("en-US", { maximumFractionDigits: 4 }) : (+q).toLocaleString("en-IN");
@@ -369,7 +387,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
       el("div", { class: "muted", style: "margin:-4px 0 10px" },
         "Times are IST. Prices are the paper fill; P&L is after trading costs (" + (M.cur === "$" ? "0.10%" : "0.25%") + " a side" +
         (keys.includes("agent") ? "; the watchlist agent pays brokerage, STT, stamp duty and exchange charges" : "") + "). " +
-        "Buy-stops and stops fill during the session at their trigger price; the data is daily, so the exact minute isn't known." +
+        (long ? "Stocks trade at the open, ETFs at the close." : "Buy-stops and stops fill during the session at their trigger price; the data is daily, so the exact minute isn't known.") +
         ((M.events || []).some(e => e.hid) ? " \"Private name\" rows are stocks from a paid list: the result is shown, the stock, quantity and price are not." : "")),
       tbl("log", shown, [
         ...(narrow ? [{ h: "Date", f: e => [fdate(e.d), el("span", { class: "under nw" }, e.t || "during session")] }]
@@ -386,11 +404,12 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
 
     // next session
     const nx = el("div", { class: "card", style: "margin-top:12px" }, el("h2", {}, "Orders for the next session"),
-      el("div", { class: "muted", style: "margin:-6px 0 12px" }, "Written before the session opens" + (DATA.orders_written ? " (" + DATA.orders_written.replace("T", " ") + " IST)" : "") + ". Paper only."));
+      el("div", { class: "muted", style: "margin:-6px 0 12px" }, "Written before the session opens" + ((M.orders_written || DATA.orders_written) ? " (" + (M.orders_written || DATA.orders_written).slice(0, 16).replace("T", " ") + " IST)" : "") + ". Paper only." +
+        (long && !M.gate ? " The Nifty is below its 50-day average, so momentum and 52-week high make no new buys." : "")));
     const og = el("div", { class: "orders" });
     M.setups.forEach((s, i) => {
       const n = s.next || { exits_at_open: [], buys: [] };
-      const items = [...n.exits_at_open.map(x => "Sell " + x + " at the open"),
+      const items = [...n.exits_at_open.map(x => "Sell " + x + " at the open"), ...(n.exits_at_close || []).map(x => "Sell " + x + " near the close"),
         ...n.buys.map(b => b.symbol + ": " + b.order + (b.stop != null ? ", stop " + price(b.stop, M.cur) : ""))];
       og.append(el("div", {}, el("h3", {}, el("span", { class: "sw", style: "background:" + COLORS[i] }), s.label),
         items.length ? el("ul", {}, items.map(x => el("li", {}, x))) : el("div", { class: "muted" }, "Nothing to do.")));
@@ -399,7 +418,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
 
     // rules
     body.append(el("div", { class: "card", style: "margin-top:12px" }, el("h2", {}, "The rules (frozen for the whole test)"),
-      el("ul", { class: "rules" }, DATA.setups.map(s => el("li", {}, sIdx(s.key) < 0 ? null : mark(COLORS[sIdx(s.key)]), el("b", {}, s.label + ": "), s.rule)))));
+      el("ul", { class: "rules" }, (long ? M.setups : DATA.setups).map(s => el("li", {}, sIdx(s.key) < 0 ? null : mark(COLORS[sIdx(s.key)]), el("b", {}, s.label + ": "), s.rule)))));
   }
 
   function sessionsLeft(M) {
@@ -540,7 +559,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
   namesBox(); window.addEventListener("hashchange", namesBox);
 
   let rw; window.addEventListener("resize", () => { clearTimeout(rw); rw = setTimeout(render, 150); });
-  setMarket(market === "us" ? "us" : "india");
+  setMarket(["us", "long"].includes(market) ? market : "india");
   load(); setInterval(load, 120000); setInterval(stamp, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 })();
