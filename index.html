@@ -504,8 +504,16 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
   }
 
   // Names box. It shows only in a browser that once opened the owner's link (#k=<key>). The pasted text is encrypted
-  // here with that key and left on a public relay; the agent's next run reads it with the same key. No key, no box.
-  const NKEY = "lab-names", NSENT = "lab-names-sent", RELAY = "https://ntfy.sh/";
+  // here with that key and left on public relays; the agent's next run reads it with the same key. No key, no box.
+  // Each list goes to every relay (one may be down or full); the agent drops the copies. The agent reads the same
+  // relays, so change this list only together with the one in its reader.
+  const NKEY = "lab-names", NSENT = "lab-names-sent", RELAYS = ["https://ntfy.adminforge.de/", "https://ntfy.hostux.net/"];
+  const post = async (url, body) => {                 // true if this relay took it
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15000);
+    try { return (await fetch(url, { method: "POST", body, signal: stop.signal })).ok; }
+    catch (e) { return false; }
+    finally { clearTimeout(timer); }
+  };
   const nkey = () => { try { return (JSON.parse(localStorage.getItem(NKEY)) || {}).k || null; } catch (e) { return null; } };
   const sha = async t => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)));
   async function seal(k, names) {
@@ -543,10 +551,11 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
       if (!names) return say("Type at least one name.", "bad");
       go.disabled = true; say("Sending…");
       try {
-        const r = await fetch(RELAY + await topicOf(k), { method: "POST", body: await seal(k, names) });
-        if (r.ok) { localStorage.setItem(NSENT, JSON.stringify({ t: Date.now() })); box.value = ""; const st = namesState(); say("Sent. " + st[0].replace(/^Your list from [^.]* is waiting\. /, ""), "ok"); }
-        else say("The relay refused it (" + r.status + "). Nothing was sent; try again in a minute.", "bad");
-      } catch (e) { say("Couldn't send. Check the connection and try again; nothing was sent.", "bad"); }
+        const topic = await topicOf(k), body = await seal(k, names);
+        const took = (await Promise.all(RELAYS.map(r => post(r + topic, body)))).some(Boolean);
+        if (took) { localStorage.setItem(NSENT, JSON.stringify({ t: Date.now() })); box.value = ""; const st = namesState(); say("Sent. " + st[0].replace(/^Your list from [^.]* is waiting\. /, ""), "ok"); }
+        else say("Couldn't send: no relay accepted the list. Nothing was sent and your text is still here; try again in a minute.", "bad");
+      } catch (e) { say("Couldn't send from this browser. Nothing was sent and your text is still here.", "bad"); }
       go.disabled = false;
     };
     const forget = el("button", { class: "link", onclick: () => { localStorage.removeItem(NKEY); localStorage.removeItem(NSENT); namesBox(); } }, "Remove the box from this device");
