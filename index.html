@@ -169,11 +169,21 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
   };
   const istTime = (iso) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) + " IST";
 
+  // The publisher stamps the page and data.json with the same build. An open tab that sees a newer build in the data
+  // is an old page (the names box in it may no longer work): load the new one, once, and never over a typed list.
+  const BUILD = "4b2dec9b";
+  function newPage(b) {
+    const typed = document.querySelector("#admin textarea");
+    if ((typed && typed.value.trim()) || sessionStorage.getItem("lab-build") === b) return;
+    sessionStorage.setItem("lab-build", b);
+    location.replace(location.pathname + "?v=" + b);
+  }
   async function load() {
     try {
       const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" });
       if (!r.ok) throw new Error(r.status);
       const d = await r.json();
+      if (d.page_build && !BUILD.startsWith("__") && d.page_build !== BUILD) newPage(d.page_build);
       if (d.generated !== lastGen) { lastGen = d.generated; DATA = d; render(); namesBox(); }
       stamp();
     } catch (e) {
@@ -193,8 +203,10 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
   }
 
   // When the selected market's next numbers should arrive (scheduled runs; market holidays not counted).
-  const SLOTS = { india: { at: [18, 47], backups: "20:17 and 22:47", days: [1, 2, 3, 4, 5], lag: 0, what: "close" },
-                  us:    { at: [6, 17],  backups: "07:17 and 08:17", days: [2, 3, 4, 5, 6], lag: 1, what: "New York close" } };
+  // The agent wakes about every two hours (GitHub starts it hours late, so not at fixed times) and adds a close at
+  // its first wake-up after these times.
+  const SLOTS = { india: { at: [17, 0], days: [1, 2, 3, 4, 5], lag: 0, what: "close" },
+                  us:    { at: [4, 0],  days: [2, 3, 4, 5, 6], lag: 1, what: "New York close" } };
   SLOTS.long = SLOTS.india;
   function nextUpdate() {
     if (!DATA || (DATA.status === "final" && market !== "long")) return "";
@@ -216,8 +228,8 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     const dayName = (t) => ymd(t) === ymd(ist) ? "today" : t.toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
     if (last && have < session(last)) {
       const late = (ist - last) / 60000;
-      if (late < 20) return "The " + fdate(session(last)) + " " + S.what + " is being added now. The page updates itself.";
-      if (late < 300) return "The " + fdate(session(last)) + " " + S.what + " is late (GitHub started the run late). Backup runs at " + S.backups + " IST.";
+      if (late < 150) return "The " + fdate(session(last)) + " " + S.what + " is due: the agent adds it at its next wake-up, usually within two hours. The page updates itself.";
+      if (late < 720) return "The " + fdate(session(last)) + " " + S.what + " is late (GitHub is starting the agent late). It tries again about every two hours.";
       return "No data for " + fdate(session(last)) + ": a market holiday, or GitHub skipped the runs. Next try " + dayName(next) + " after " + hhmm + " IST.";
     }
     return "Next update: " + dayName(next) + " after " + hhmm + " IST, with the " + fdate(session(next)) + " " + S.what + ".";
@@ -508,12 +520,24 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
   // Each list goes to every relay (one may be down or full); the agent drops the copies. The agent reads the same
   // relays, so change this list only together with the one in its reader.
   const NKEY = "lab-names", NSENT = "lab-names-sent", RELAYS = ["https://ntfy.adminforge.de/", "https://ntfy.hostux.net/"];
-  const post = async (url, body) => {                 // true if this relay took it
-    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15000);
-    try { return (await fetch(url, { method: "POST", body, signal: stop.signal })).ok; }
-    catch (e) { return false; }
+  const within = async (ms, url, opt) => {            // fetch with a time limit
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), ms);
+    try { return await fetch(url, Object.assign({ signal: stop.signal, cache: "no-store" }, opt)); }
     finally { clearTimeout(timer); }
   };
+  const post = async (url, body) => {                 // "ok", the relay's refusal (a status number), "slow" or "stopped"
+    try { const r = await within(15000, url, { method: "POST", body }); return r.ok ? "ok" : String(r.status); }
+    catch (e) { return e && e.name === "AbortError" ? "slow" : "stopped"; }   // stopped: no answer reached the page
+  };
+  const reads = async relay => { try { return (await within(8000, relay + "v1/health")).ok; } catch (e) { return false; } };
+  async function whyNot(res) {                        // a failed send, in words the sender can pass on
+    const code = " (code " + res.join("/") + ", page " + (BUILD.startsWith("__") ? "local" : BUILD) + ")";
+    if (navigator.onLine === false) return "This device is offline." + code;
+    if (res.some(x => /^\d+$/.test(x))) return "The relays refused the list." + code;
+    const can = (await Promise.all(RELAYS.map(reads))).some(Boolean);
+    return (can ? "This browser or network lets the page read from the relays but stops it sending to them, so the box cannot work here. Pass the list on another way, and quote this message."
+                : "This browser or network cannot reach the relays at all, so the box cannot work here. Pass the list on another way, and quote this message.") + code;
+  }
   const nkey = () => { try { return (JSON.parse(localStorage.getItem(NKEY)) || {}).k || null; } catch (e) { return null; } };
   const sha = async t => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)));
   async function seal(k, names) {
@@ -532,7 +556,7 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
     const got = DATA && DATA.names_inbox && DATA.names_inbox.time * 1000 >= s.t - 60000;
     if (got) return ["Your last list (" + hhmm(s.t) + ") reached the agent.", "ok"];
     if (Date.now() - s.t > 12 * 3600e3) return ["Your list from " + hhmm(s.t) + " was not picked up within 12 hours. Send it again.", "bad"];
-    return ["Your list from " + hhmm(s.t) + " is waiting. The agent reads the box at its next run (evenings about 18:45, 20:15, 22:45; mornings from 06:15).", ""];
+    return ["Your list from " + hhmm(s.t) + " is waiting. The agent checks the box about every two hours, from Monday morning to Saturday morning.", ""];
   }
   function namesBox() {
     const host = $("#admin"), link = /^#k=([A-Za-z0-9_-]{20,80})$/.exec(location.hash);
@@ -552,10 +576,10 @@ footer { margin-top: 24px; color: var(--ink2); font-size: 12px; }
       go.disabled = true; say("Sending…");
       try {
         const topic = await topicOf(k), body = await seal(k, names);
-        const took = (await Promise.all(RELAYS.map(r => post(r + topic, body)))).some(Boolean);
-        if (took) { localStorage.setItem(NSENT, JSON.stringify({ t: Date.now() })); box.value = ""; const st = namesState(); say("Sent. " + st[0].replace(/^Your list from [^.]* is waiting\. /, ""), "ok"); }
-        else say("Couldn't send: no relay accepted the list. Nothing was sent and your text is still here; try again in a minute.", "bad");
-      } catch (e) { say("Couldn't send from this browser. Nothing was sent and your text is still here.", "bad"); }
+        const res = await Promise.all(RELAYS.map(r => post(r + topic, body)));
+        if (res.includes("ok")) { localStorage.setItem(NSENT, JSON.stringify({ t: Date.now() })); box.value = ""; const st = namesState(); say("Sent. " + st[0].replace(/^Your list from [^.]* is waiting\. /, ""), "ok"); }
+        else say("Couldn't send. " + await whyNot(res) + " Nothing was sent and your text is still here.", "bad");
+      } catch (e) { say("Couldn't send from this browser (" + (e && e.name || "error") + ", page " + BUILD + "). Nothing was sent and your text is still here.", "bad"); }
       go.disabled = false;
     };
     const forget = el("button", { class: "link", onclick: () => { localStorage.removeItem(NKEY); localStorage.removeItem(NSENT); namesBox(); } }, "Remove the box from this device");
